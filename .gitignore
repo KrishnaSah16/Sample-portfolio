@@ -50,3 +50,7 @@ verification-output*/
 verify-*.mjs
 verify-*.js
 test-*.js
+qa-*.png
+qrkshot-*.png
+scripts/tmp-photos/
+*.zip

@@ -12,6 +12,8 @@ export interface ClientProject {
   techStack: string[];
   previewGradient: string;
   previewType: "nebula" | "aurelia" | "kuro" | "veloce" | "solstice" | "monolith";
+  thumbnailUrl: string;
+  row: 0 | 1 | 2;
 }
 
 export interface GitHubProject {
@@ -24,6 +26,8 @@ export interface GitHubProject {
   stack: string[];
   url: string;
   architectureHighlight: string;
+  thumbnailUrl: string;
+  row: 0 | 1 | 2;
 }
 
 export interface CreatorPiece {
@@ -37,6 +41,8 @@ export interface CreatorPiece {
   gearOrStack: string[];
   previewGradient: string;
   previewType: "yt-essay" | "desk-setup" | "sponsor" | "motion-vfx" | "tokyo-walk" | "yt-essay2";
+  thumbnailUrl: string;
+  row: 0 | 1 | 2;
 }
 
 export interface TechSkill {
@@ -85,6 +91,8 @@ export const CLIENT_PROJECTS: ClientProject[] = [
     techStack: ["Next.js 15", "TypeScript", "Tailwind CSS", "Framer Motion", "PostgreSQL"],
     previewGradient: "from-cyan-950 via-slate-900 to-blue-950",
     previewType: "nebula",
+    thumbnailUrl: "/thumbnails/tile-5.webp",
+    row: 0,
   },
   {
     id: "aurelia-architecture",
@@ -100,6 +108,8 @@ export const CLIENT_PROJECTS: ClientProject[] = [
     techStack: ["React", "Next.js", "Three.js", "Tailwind CSS", "Sanity CMS"],
     previewGradient: "from-zinc-900 via-neutral-900 to-stone-950",
     previewType: "aurelia",
+    thumbnailUrl: "/thumbnails/tile-9.webp",
+    row: 1,
   },
   {
     id: "kuro-coffee",
@@ -115,6 +125,8 @@ export const CLIENT_PROJECTS: ClientProject[] = [
     techStack: ["Next.js", "Shopify Storefront API", "Tailwind CSS", "Stripe", "Redis"],
     previewGradient: "from-amber-950 via-zinc-900 to-stone-950",
     previewType: "kuro",
+    thumbnailUrl: "/thumbnails/tile-12.webp",
+    row: 1,
   },
   {
     id: "veloce-fintech",
@@ -130,6 +142,8 @@ export const CLIENT_PROJECTS: ClientProject[] = [
     techStack: ["Next.js", "TypeScript", "Tailwind CSS", "Recharts", "PostgreSQL"],
     previewGradient: "from-blue-950 via-slate-900 to-indigo-950",
     previewType: "veloce",
+    thumbnailUrl: "/thumbnails/tile-13.webp",
+    row: 1,
   },
   {
     id: "solstice-ai",
@@ -145,6 +159,8 @@ export const CLIENT_PROJECTS: ClientProject[] = [
     techStack: ["Next.js", "OpenAI SDK", "Tailwind CSS", "Framer Motion", "Vercel AI SDK"],
     previewGradient: "from-violet-950 via-purple-950 to-slate-900",
     previewType: "solstice",
+    thumbnailUrl: "/thumbnails/tile-14.webp",
+    row: 1,
   },
   {
     id: "monolith-sound",
@@ -160,6 +176,8 @@ export const CLIENT_PROJECTS: ClientProject[] = [
     techStack: ["Next.js", "Web Audio API", "Tailwind CSS", "Canvas 2D", "Stripe"],
     previewGradient: "from-neutral-950 via-zinc-900 to-stone-900",
     previewType: "monolith",
+    thumbnailUrl: "/thumbnails/tile-16.webp",
+    row: 1,
   },
 ];
 
@@ -174,6 +192,8 @@ export const GITHUB_PROJECTS: GitHubProject[] = [
     stack: ["TypeScript", "Next.js 15", "Motion"],
     url: "https://github.com/kaivance-dev/spatial-router-next",
     architectureHighlight: "Zero-latency route interceptor with GPU hardware layer promotion.",
+    thumbnailUrl: "/thumbnails/tile-6.webp",
+    row: 0,
   },
   {
     id: "tailwind-tokens",
@@ -185,6 +205,8 @@ export const GITHUB_PROJECTS: GitHubProject[] = [
     stack: ["Tailwind v4", "CSS Vars", "React"],
     url: "https://github.com/kaivance-dev/dual-mode-token-system",
     architectureHighlight: "Dynamic CSS custom property injector running on root HTML tag.",
+    thumbnailUrl: "/thumbnails/tile-5.webp",
+    row: 0,
   },
   {
     id: "gpu-curved-gallery",
@@ -196,6 +218,8 @@ export const GITHUB_PROJECTS: GitHubProject[] = [
     stack: ["React", "CSS 3D", "Pointer Events"],
     url: "https://github.com/kaivance-dev/curved-stage-carousel",
     architectureHighlight: "Trigonometric card placement with rotateY and translateZ depth.",
+    thumbnailUrl: "/thumbnails/tile-7.webp",
+    row: 0,
   },
   {
     id: "ai-prompt-engine",
@@ -207,6 +231,8 @@ export const GITHUB_PROJECTS: GitHubProject[] = [
     stack: ["Next.js", "Vercel AI", "Prisma"],
     url: "https://github.com/kaivance-dev/stream-prompt-orchestrator",
     architectureHighlight: "Optimized transform stream buffer with throttled React re-renders.",
+    thumbnailUrl: "/thumbnails/tile-7.webp",
+    row: 0,
   },
 ];
 
@@ -222,6 +248,8 @@ export const CREATOR_PIECES: CreatorPiece[] = [
     gearOrStack: ["Sony FX6", "DaVinci Resolve", "Next.js 15", "Framer Motion"],
     previewGradient: "from-red-950 via-stone-900 to-neutral-950",
     previewType: "yt-essay",
+    thumbnailUrl: "/thumbnails/tile-18.webp",
+    row: 2,
   },
   {
     id: "ig-tokyo-desk",
@@ -234,6 +262,8 @@ export const CREATOR_PIECES: CreatorPiece[] = [
     gearOrStack: ["RED Raptor", "Anamorphic Lens", "Custom Keychron", "Nanlite Tubelights"],
     previewGradient: "from-amber-950 via-orange-950 to-stone-950",
     previewType: "desk-setup",
+    thumbnailUrl: "/thumbnails/tile-21.webp",
+    row: 2,
   },
   {
     id: "brand-vercel-collab",
@@ -246,6 +276,8 @@ export const CREATOR_PIECES: CreatorPiece[] = [
     gearOrStack: ["Vercel Edge", "React Server Components", "TypeScript", "ProRes RAW"],
     previewGradient: "from-zinc-950 via-slate-900 to-cyan-950",
     previewType: "sponsor",
+    thumbnailUrl: "/thumbnails/tile-24.webp",
+    row: 2,
   },
   {
     id: "yt-motion-physics",
@@ -258,6 +290,8 @@ export const CREATOR_PIECES: CreatorPiece[] = [
     gearOrStack: ["After Effects", "Framer", "React", "Shadcn UI"],
     previewGradient: "from-orange-950 via-amber-950 to-stone-900",
     previewType: "motion-vfx",
+    thumbnailUrl: "/thumbnails/tile-19.webp",
+    row: 2,
   },
   {
     id: "ig-shibuya-walk",
@@ -270,6 +304,8 @@ export const CREATOR_PIECES: CreatorPiece[] = [
     gearOrStack: ["Sony A7S III", "DJI Ronin", "Lo-Fi Soundscapes"],
     previewGradient: "from-stone-950 via-neutral-900 to-zinc-900",
     previewType: "tokyo-walk",
+    thumbnailUrl: "/thumbnails/tile-22.webp",
+    row: 2,
   },
   {
     id: "yt-career-tech",
@@ -282,5 +318,7 @@ export const CREATOR_PIECES: CreatorPiece[] = [
     gearOrStack: ["Notion OS", "Excalidraw", "Bic Pen", "Keynote"],
     previewGradient: "from-yellow-950 via-amber-950 to-neutral-950",
     previewType: "yt-essay",
+    thumbnailUrl: "/thumbnails/tile-17.webp",
+    row: 2,
   },
 ];
