@@ -14,15 +14,18 @@ import {
 } from "@/data/portfolio";
 import SpotlightOverlay from "./SpotlightOverlay";
 
+// Shared progress ref for 60fps sync across components
+const globalProgressRef = { current: 0 };
+
 // --- Shared Curved Geometry Helper ---
 function createCurvedTileGeometry(width: number, height: number, bendRadius: number) {
-  const geo = new THREE.PlaneGeometry(width, height, 20, 1);
+  const geo = new THREE.PlaneGeometry(width, height, 24, 1);
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
     const theta = x / bendRadius;
     pos.setX(i, bendRadius * Math.sin(theta));
-    pos.setZ(i, bendRadius * (1 - Math.cos(theta)));
+    pos.setZ(i, -bendRadius * Math.cos(theta));
   }
   geo.computeVertexNormals();
   return geo;
@@ -170,29 +173,15 @@ function CurvedTile({
     }
   }, [texture]);
 
-  // Radii & Placement Math
+  // Radii & Placement Math - TRUE MATHEMATICAL CYLINDER (constant radius, scale, orientation)
   const row = item.row;
   const angle = (item.indexInRow / 8) * (Math.PI * 2) + cylinderYaw;
 
-  const currentRadius = THREE.MathUtils.lerp(
-    row === 0 ? 5.45 : row === 1 ? 4.15 : 2.95,
-    8.4,
-    easedProgress
-  );
-
-  const currentY = THREE.MathUtils.lerp(
-    row === 0 ? 0.75 : row === 1 ? 0.0 : -0.75,
-    row === 0 ? 2.25 : row === 1 ? 0.0 : -2.25,
-    easedProgress
-  );
-
-  const currentScale = THREE.MathUtils.lerp(
-    row === 0 ? 0.62 : row === 1 ? 0.48 : 0.35,
-    1.0,
-    easedProgress
-  );
-
-  const currentTileTiltX = THREE.MathUtils.lerp(-Math.PI * 0.44, 0.0, easedProgress);
+  // Constant values for mathematically accurate rigid cylinder
+  const currentRadius = 8.4;
+  const currentY = row === 0 ? 2.25 : row === 1 ? 0.0 : -2.25;
+  const currentScale = 1.0;
+  const currentTileTiltX = 0.0;
 
   // Category filter dimming
   const matchesCategory =
@@ -241,7 +230,7 @@ function CurvedTile({
   );
 }
 
-// --- Shader Backdrop Component ---
+// --- Shader Backdrop Component (Concentric Cylinder Waves) ---
 function AtmosphericBackdrop({ easedProgress }: { easedProgress: number }) {
   const materialRef = useRef<THREE.ShaderMaterial>(null!);
 
@@ -256,51 +245,69 @@ function AtmosphericBackdrop({ easedProgress }: { easedProgress: number }) {
   useFrame((state) => {
     if (materialRef.current) {
       materialRef.current.uniforms.uTime.value = state.clock.getElapsedTime();
-      materialRef.current.uniforms.uProgress.value = easedProgress;
+      // Read global progress directly for 60fps sync
+      materialRef.current.uniforms.uProgress.value = globalProgressRef.current;
     }
   });
 
   return (
     <mesh position={[0, 0, 0]}>
-      <sphereGeometry args={[12.5, 32, 32]} />
+      <sphereGeometry args={[60, 48, 48]} />
       <shaderMaterial
         ref={materialRef}
         uniforms={uniforms}
         side={THREE.BackSide}
-        transparent
+        depthWrite={false}
         vertexShader={`
-          varying vec2 vUv;
-          varying vec3 vPosition;
+          varying vec3 vWorldPos;
           void main() {
-            vUv = uv;
-            vPosition = position;
+            vWorldPos = position;
             gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
           }
         `}
         fragmentShader={`
           uniform float uTime;
           uniform float uProgress;
-          varying vec2 vUv;
-          varying vec3 vPosition;
+          varying vec3 vWorldPos;
 
           void main() {
-            float dist = length(vUv - vec2(0.5));
-            float wave1 = sin(dist * 14.0 - uTime * 0.7) * 0.5 + 0.5;
-            float wave2 = cos(dist * 9.0 + uTime * 0.4) * 0.5 + 0.5;
-            float wave = mix(wave1, wave2, 0.5);
+            vec3 dir = normalize(vWorldPos);
+            float r = length(dir.xz);
+            float ang = atan(dir.z, dir.x);
 
-            // uProgress = 0: Deep obsidian (#0B090B) with bronze wave (#5C2814 -> #B45326)
-            vec3 topColor0 = vec3(0.043, 0.035, 0.043);
-            vec3 waveColor0 = mix(vec3(0.36, 0.157, 0.078), vec3(0.705, 0.325, 0.15), wave);
-            vec3 color0 = mix(waveColor0, topColor0, dist * 1.8);
+            // Top View (uProgress = 0): Concentric alternating dark & warm waves
+            float w1 = 0.5 + 0.5 * sin(r * 36.0 - uTime * 0.75 + sin(ang * 3.0 + uTime * 0.25) * 0.15);
+            float w2 = 0.5 + 0.5 * sin(r * 18.0 + uTime * 0.4);
+            float wave = mix(w1, w2, 0.35);
 
-            // uProgress = 1: Obsidian top (#140705) to burnt terracotta (#8A3010 -> #EA580C)
-            vec3 topColor1 = vec3(0.078, 0.027, 0.02);
-            vec3 wallColor1 = mix(vec3(0.54, 0.188, 0.063), vec3(0.918, 0.345, 0.047), wave * 0.8 + 0.2);
-            vec3 color1 = mix(wallColor1, topColor1, clamp(vPosition.y / 12.0 + 0.5, 0.0, 1.0));
+            // Deep obsidian / warm bronze terracotta palette
+            vec3 obsidianDeep = vec3(0.035, 0.024, 0.027);  // #090607
+            vec3 obsidianMid = vec3(0.086, 0.039, 0.027);   // #160A07
+            vec3 bronzeDark = vec3(0.357, 0.133, 0.055);    // #5B220E
+            vec3 bronzeMid = vec3(0.659, 0.271, 0.114);     // #A8451D
+            vec3 bronzeLight = vec3(0.851, 0.408, 0.188);   // #D96830
 
-            vec3 finalColor = mix(color0, color1, uProgress);
-            gl_FragColor = vec4(finalColor, 1.0);
+            // Concentric waves: alternating obsidian and warm bronze
+            vec3 waveColor = mix(bronzeDark, bronzeMid, wave);
+            waveColor = mix(waveColor, bronzeLight, wave * 0.5);
+            vec3 bgColor = mix(waveColor, obsidianMid, 0.3 + wave * 0.2);
+
+            // Vignette to deep obsidian at edges
+            float vignette = 1.0 - smoothstep(0.6, 1.0, r);
+            vec3 finalColor = mix(obsidianDeep, bgColor, vignette);
+
+            // Inside View (uProgress = 1): Rich warm terracotta interior gradient
+            vec3 topColor1 = vec3(0.078, 0.027, 0.02);      // #140705
+            vec3 midColor1 = vec3(0.541, 0.188, 0.063);     // #8A3010
+            vec3 bottomColor1 = vec3(0.918, 0.345, 0.047);  // #EA580C
+
+            float yNorm = clamp(dir.y * 0.5 + 0.5, 0.0, 1.0);
+            vec3 interiorColor = mix(topColor1, midColor1, yNorm);
+            interiorColor = mix(interiorColor, bottomColor1, yNorm * yNorm);
+
+            // Smooth cross-fade between top view waves and interior gradient
+            vec3 resultColor = mix(finalColor, interiorColor, uProgress);
+            gl_FragColor = vec4(resultColor, 1.0);
           }
         `}
       />
@@ -310,14 +317,26 @@ function AtmosphericBackdrop({ easedProgress }: { easedProgress: number }) {
 
 // --- Terracotta Lit Floor Mound Component ---
 function TerracottaFloor({ easedProgress }: { easedProgress: number }) {
+  const meshRef = useRef<THREE.Mesh>(null!);
+
+  useFrame((state) => {
+    if (meshRef.current) {
+      const e = globalProgressRef.current;
+      const floorOp = THREE.MathUtils.smoothstep(e, 0.15, 0.78) * 0.88;
+      (meshRef.current.material as THREE.MeshBasicMaterial).opacity = floorOp;
+      meshRef.current.visible = floorOp > 0.005;
+    }
+  });
+
   return (
-    <mesh position={[0, -3.75, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+    <mesh ref={meshRef} position={[0, -3.75, 0]} rotation={[-Math.PI / 2, 0, 0]}>
       <circleGeometry args={[9.5, 64]} />
       <meshBasicMaterial
         color="#7C2D12"
         transparent
-        opacity={easedProgress * 0.85}
+        opacity={0}
         side={THREE.DoubleSide}
+        depthWrite={false}
       />
     </mesh>
   );
@@ -333,6 +352,11 @@ function SceneContent({
   setCylinderYaw,
   onTileClick,
   onTileHover,
+  centerIntroRef,
+  sideCopyRef,
+  scrollCueRef,
+  topViewBtnRef,
+  filterBarRef,
 }: {
   targetProgressRef: React.MutableRefObject<number>;
   hudProgress: number;
@@ -342,13 +366,18 @@ function SceneContent({
   setCylinderYaw: React.Dispatch<React.SetStateAction<number>>;
   onTileClick: (id: string) => void;
   onTileHover: (title: string | null) => void;
+  centerIntroRef: React.RefObject<HTMLDivElement | null>;
+  sideCopyRef: React.RefObject<HTMLDivElement | null>;
+  scrollCueRef: React.RefObject<HTMLButtonElement | null>;
+  topViewBtnRef: React.RefObject<HTMLButtonElement | null>;
+  filterBarRef: React.RefObject<HTMLDivElement | null>;
 }) {
   const { camera } = useThree();
   const currentProgressRef = useRef(0);
   const tileItems = usePortfolioTiles();
 
-  // Shared geometry calculation
-  const curvedGeo = useMemo(() => createCurvedTileGeometry(5.4, 1.88, 8.4), []);
+  // Shared geometry calculation - 24 horizontal segments for true cylinder
+  const curvedGeo = useMemo(() => createCurvedTileGeometry(5.55, 1.90, 8.4), []);
 
   useEffect(() => {
     return () => {
@@ -360,35 +389,76 @@ function SceneContent({
     // Damping scroll progress
     const cur = currentProgressRef.current;
     const target = targetProgressRef.current;
-    const newProgress = THREE.MathUtils.damp(cur, target, 4.5, delta);
-    currentProgressRef.current = newProgress;
-    setHudProgress(newProgress);
+    let next = THREE.MathUtils.damp(cur, target, 9.5, delta);
+    if (Math.abs(target - next) < 0.0015) next = target;
+    currentProgressRef.current = next;
+    globalProgressRef.current = next; // Sync global ref for backdrop/floor
+    setHudProgress(next);
 
-    // Ease function
-    const t = newProgress;
-    const e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    // ONE continuous gimbal-lock-free camera path across e ∈ [0, 1]
+    const e = next;
 
-    // Camera Flight Path
-    if (e < 0.5) {
-      // Top concentric landing view
-      const camY = THREE.MathUtils.lerp(12.8, 4.0, e * 2);
-      const camZ = THREE.MathUtils.lerp(0.15, 0.0, e * 2);
-      camera.position.set(0, camY, camZ);
-      camera.lookAt(0, 0, 0);
-      (camera as THREE.PerspectiveCamera).fov = THREE.MathUtils.lerp(50, 56, e * 2);
-    } else {
-      // Inside cylinder view
-      const localE = (e - 0.5) * 2;
-      const camY = THREE.MathUtils.lerp(4.0, -0.15, localE);
-      const camZ = THREE.MathUtils.lerp(0.0, 0.0, localE);
-      camera.position.set(0, camY, camZ);
-      camera.lookAt(0, 0.10, -8.4);
-      (camera as THREE.PerspectiveCamera).fov = THREE.MathUtils.lerp(56, 60, localE);
-    }
+    // Set rotation order to YXZ for gimbal-lock-free pitch
+    camera.rotation.order = "YXZ";
+
+    // Smooth perspective-uniform descent along Y
+    const camY = -0.15 + 17.65 * Math.pow(1 - e, 1.45);
+
+    // Continuous smooth pitch-up (starts early so walls never leave frame)
+    const pitchT = THREE.MathUtils.smoothstep(e, 0.18, 0.96);
+    const camPitch = THREE.MathUtils.lerp(-Math.PI / 2, 0.012, pitchT);
+
+    // Smooth FOV transition
+    const camFov = THREE.MathUtils.lerp(70, 60, e);
+
+    // Apply directly
+    camera.position.set(0, camY, 0);
+    camera.rotation.set(camPitch, 0, 0);
+    (camera as THREE.PerspectiveCamera).fov = camFov;
     camera.updateProjectionMatrix();
 
-    // Continuous row drift
+    // Continuous row drift - rotate row groups directly (no React state re-render)
+    // Row 0: clockwise, Row 1: counter-clockwise, Row 2: clockwise
+    // We pass cylinderYaw multipliers to CurvedTile, so just update the base yaw
     setCylinderYaw((prev) => prev + delta * 0.02);
+
+    // HUD cross-fade - update DOM refs directly in useFrame (zero lag)
+    const introAlpha = THREE.MathUtils.clamp(1 - next / 0.38, 0, 1);
+    const stageAlpha = THREE.MathUtils.clamp((next - 0.58) / 0.30, 0, 1);
+
+    // Center intro (hollow center text)
+    if (centerIntroRef.current) {
+      centerIntroRef.current.style.opacity = introAlpha.toString();
+      centerIntroRef.current.style.visibility = introAlpha > 0 ? "visible" : "hidden";
+      centerIntroRef.current.style.transform = `scale(${1 - next * 0.2})`;
+    }
+
+    // Side micro-copy (far left/right)
+    if (sideCopyRef.current) {
+      sideCopyRef.current.style.opacity = introAlpha.toString();
+      sideCopyRef.current.style.visibility = introAlpha > 0 ? "visible" : "hidden";
+    }
+
+    // Scroll cue button
+    if (scrollCueRef.current) {
+      scrollCueRef.current.style.opacity = introAlpha.toString();
+      scrollCueRef.current.style.visibility = introAlpha > 0 ? "visible" : "hidden";
+      scrollCueRef.current.style.pointerEvents = introAlpha > 0 ? "auto" : "none";
+    }
+
+    // Top view button
+    if (topViewBtnRef.current) {
+      topViewBtnRef.current.style.opacity = stageAlpha.toString();
+      topViewBtnRef.current.style.visibility = stageAlpha > 0 ? "visible" : "hidden";
+      topViewBtnRef.current.style.pointerEvents = stageAlpha > 0 ? "auto" : "none";
+    }
+
+    // Filter bar
+    if (filterBarRef.current) {
+      filterBarRef.current.style.opacity = stageAlpha.toString();
+      filterBarRef.current.style.visibility = stageAlpha > 0 ? "visible" : "hidden";
+      filterBarRef.current.style.pointerEvents = stageAlpha > 0 ? "auto" : "none";
+    }
   });
 
   const easedProgress =
@@ -432,6 +502,13 @@ export default function UnifiedStage() {
   const [hudProgress, setHudProgress] = useState(0);
   const [hoveredTitle, setHoveredTitle] = useState<string | null>(null);
   const [cylinderYaw, setCylinderYaw] = useState(0);
+
+  // HUD DOM refs for zero-lag cross-fade
+  const centerIntroRef = useRef<HTMLDivElement>(null);
+  const sideCopyRef = useRef<HTMLDivElement>(null);
+  const scrollCueRef = useRef<HTMLButtonElement>(null);
+  const topViewBtnRef = useRef<HTMLButtonElement>(null);
+  const filterBarRef = useRef<HTMLDivElement>(null);
 
   const targetProgressRef = useRef(0);
   const isDraggingRef = useRef(false);
@@ -516,7 +593,7 @@ export default function UnifiedStage() {
         <Canvas
           dpr={[1, 2]}
           gl={{ antialias: true, powerPreference: "high-performance" }}
-          camera={{ position: [0, 12.8, 0.15], fov: 50, near: 0.1, far: 120 }}
+          camera={{ position: [0, 17.5, 0], fov: 70, near: 0.1, far: 160 }}
         >
           <SceneContent
             targetProgressRef={targetProgressRef}
@@ -527,6 +604,11 @@ export default function UnifiedStage() {
             setCylinderYaw={setCylinderYaw}
             onTileClick={(id) => setActiveItem(id)}
             onTileHover={(title) => setHoveredTitle(title)}
+            centerIntroRef={centerIntroRef}
+            sideCopyRef={sideCopyRef}
+            scrollCueRef={scrollCueRef}
+            topViewBtnRef={topViewBtnRef}
+            filterBarRef={filterBarRef}
           />
         </Canvas>
       </div>
@@ -549,6 +631,7 @@ export default function UnifiedStage() {
 
             {hudProgress > 0.65 && (
               <button
+                ref={topViewBtnRef}
                 onClick={() => {
                   targetProgressRef.current = 0.0;
                 }}
@@ -562,11 +645,8 @@ export default function UnifiedStage() {
 
         {/* Step 1 Editorial Hero Copy (Fades out as scroll progress increases) */}
         <div
-          className="text-center max-w-xl transition-opacity duration-500"
-          style={{
-            opacity: Math.max(0, 1 - hudProgress * 2.8),
-            transform: `scale(${1 - hudProgress * 0.2})`,
-          }}
+          ref={centerIntroRef}
+          className="text-center max-w-xl"
         >
           <p className="text-2xl md:text-3xl text-white/95 font-sans leading-relaxed tracking-tight">
             I&apos;m <span className="italic font-serif text-orange-200">Kai Vance.</span>
@@ -577,8 +657,8 @@ export default function UnifiedStage() {
 
         {/* Side Micro Copy (Step 1 Top View Only) */}
         <div
-          className="hidden md:flex fixed inset-x-0 top-1/2 -translate-y-1/2 justify-between px-12 transition-opacity duration-500"
-          style={{ opacity: Math.max(0, 1 - hudProgress * 2.8) }}
+          ref={sideCopyRef}
+          className="hidden md:flex fixed inset-x-0 top-1/2 -translate-y-1/2 justify-between px-12"
         >
           <div className="text-[11px] leading-relaxed text-zinc-400/80 max-w-[180px]">
             Full-stack architecture, GitHub proofs &amp; high-conversion client websites.
@@ -591,16 +671,15 @@ export default function UnifiedStage() {
         {/* Bottom CTA / Controls */}
         <div className="w-full flex flex-col items-center gap-4 pointer-events-auto">
           {/* Scroll to Enter CTA */}
-          {hudProgress < 0.35 && (
-            <button
-              onClick={() => {
-                targetProgressRef.current = 1.0;
-              }}
-              className="text-xs font-mono tracking-[0.25em] text-zinc-400 hover:text-white uppercase transition-all bg-white/5 border border-white/10 px-6 py-2.5 rounded-full backdrop-blur-md"
-            >
-              SCROLL TO ENTER ↓
-            </button>
-          )}
+          <button
+            ref={scrollCueRef}
+            onClick={() => {
+              targetProgressRef.current = 1.0;
+            }}
+            className="text-xs font-mono tracking-[0.25em] text-zinc-400 hover:text-white uppercase bg-white/5 border border-white/10 px-6 py-2.5 rounded-full backdrop-blur-md"
+          >
+            SCROLL TO ENTER ↓
+          </button>
 
           {/* Floating Tile Title Pill */}
           {hoveredTitle && (
@@ -610,23 +689,24 @@ export default function UnifiedStage() {
           )}
 
           {/* Bottom Category Filter Pills (Visible Inside Cylinder) */}
-          {hudProgress > 0.65 && (
-            <div className="flex gap-1.5 px-4 py-2 rounded-full bg-zinc-900/80 border border-zinc-800/60 backdrop-blur-md shadow-2xl">
-              {categories.map((cat) => (
-                <button
-                  key={cat}
-                  onClick={() => setActiveCategory(cat)}
-                  className={`px-3 py-1 rounded-full text-xs font-medium transition-all ${
-                    activeCategory === cat
-                      ? "bg-orange-500 text-white shadow-md"
-                      : "text-zinc-400 hover:text-white hover:bg-white/5"
-                  }`}
-                >
-                  {cat}
-                </button>
-              ))}
-            </div>
-          )}
+          <div
+            ref={filterBarRef}
+            className="flex gap-1.5 px-4 py-2 rounded-full bg-zinc-900/80 border border-zinc-800/60 backdrop-blur-md shadow-2xl"
+          >
+            {categories.map((cat) => (
+              <button
+                key={cat}
+                onClick={() => setActiveCategory(cat)}
+                className={`px-3 py-1 rounded-full text-xs font-medium transition-all ${
+                  activeCategory === cat
+                    ? "bg-orange-500 text-white shadow-md"
+                    : "text-zinc-400 hover:text-white hover:bg-white/5"
+                }`}
+              >
+                {cat}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
