@@ -14,18 +14,41 @@ interface SpotlightOverlayProps {
   tileItems: UnifiedTileItem[];
 }
 
-function getProjectData(activeItemId: string, projects: ClientProject[], githubProjects: GitHubProject[], creatorPieces: CreatorPiece[]) {
+function getProjectData(activeItemId: string, projects: ClientProject[], githubProjects: GitHubProject[], creatorPieces: CreatorPiece[], tileItems: UnifiedTileItem[]) {
+  // First try to find in the original data arrays
   const activeProject = projects.find((p) => p.id === activeItemId);
   const githubProject = githubProjects.find((p) => p.id === activeItemId);
   const creatorPiece = creatorPieces.find((p) => p.id === activeItemId);
 
-  const projectType: "client" | "github" | "creator" = activeProject
-    ? "client"
-    : githubProject
-    ? "github"
-    : "creator";
+  // If not found in original arrays, check tileItems for the original reference
+  let projectType: "client" | "github" | "creator" = "client";
+  let resolvedOriginal: ClientProject | GitHubProject | CreatorPiece | undefined;
 
-  return { projectType, activeProject, githubProject, creatorPiece };
+  if (!activeProject && !githubProject && !creatorPiece) {
+    const tileItem = tileItems.find((t) => t.id === activeItemId);
+    if (tileItem?.original) {
+      resolvedOriginal = tileItem.original;
+      // Determine type from the original
+      if ('category' in resolvedOriginal && resolvedOriginal.category === 'Client') {
+        projectType = "client";
+      } else if ('platform' in resolvedOriginal) {
+        projectType = "creator";
+      } else {
+        projectType = "github";
+      }
+    }
+  } else if (activeProject) {
+    projectType = "client";
+    resolvedOriginal = activeProject;
+  } else if (githubProject) {
+    projectType = "github";
+    resolvedOriginal = githubProject;
+  } else {
+    projectType = "creator";
+    resolvedOriginal = creatorPiece;
+  }
+
+  return { projectType, activeProject, githubProject, creatorPiece, resolvedOriginal };
 }
 
 export default function SpotlightOverlay({
@@ -36,8 +59,8 @@ export default function SpotlightOverlay({
   creatorPieces,
   tileItems,
 }: SpotlightOverlayProps) {
-  const { projectType, activeProject, githubProject, creatorPiece } = getProjectData(activeItemId, projects, githubProjects, creatorPieces);
-  const resolvedProject = activeProject || githubProject || creatorPiece;
+  const { projectType, activeProject, githubProject, creatorPiece, resolvedOriginal } = getProjectData(activeItemId, projects, githubProjects, creatorPieces, tileItems);
+  const resolvedProject = activeProject || githubProject || creatorPiece || resolvedOriginal;
 
   // Find the tile item to get the exact thumbnailUrl
   const tileItem = tileItems.find((t) => t.id === activeItemId);
@@ -71,31 +94,39 @@ export default function SpotlightOverlay({
 
   // Extract KPI metrics based on project type
   const getKPIs = () => {
-    if (projectType === "client" && activeProject) {
-      // Parse metric string like "+210% Client Inquiry Conversion" or "$1.4M ARR • 18% Sub. Retention"
-      const metric = activeProject.metric;
-      const parts = metric.split("•").map((p) => p.trim());
-      if (parts.length >= 3) {
-        return parts.slice(0, 3).map((p) => ({ value: p.split(" ")[0], label: p.slice(p.split(" ")[0].length).trim() }));
+    if (projectType === "client") {
+      const proj = activeProject || (resolvedOriginal as ClientProject | undefined);
+      if (proj) {
+        const metric = proj.metric;
+        const parts = metric.split("•").map((p) => p.trim());
+        if (parts.length >= 3) {
+          return parts.slice(0, 3).map((p) => ({ value: p.split(" ")[0], label: p.slice(p.split(" ")[0].length).trim() }));
+        }
+        return [
+          { value: parts[0]?.split(" ")[0] || metric, label: parts[0]?.slice(parts[0].split(" ")[0].length).trim() || "Metric" },
+          { value: "99/100", label: "Lighthouse" },
+          { value: "1.2M+", label: "Views" },
+        ];
       }
-      return [
-        { value: parts[0]?.split(" ")[0] || metric, label: parts[0]?.slice(parts[0].split(" ")[0].length).trim() || "Metric" },
-        { value: "99/100", label: "Lighthouse" },
-        { value: "1.2M+", label: "Views" },
-      ];
-    } else if (projectType === "github" && githubProject) {
-      return [
-        { value: githubProject.stars, label: "Stars" },
-        { value: githubProject.forks, label: "Forks" },
-        { value: githubProject.lighthouse, label: "Lighthouse" },
-      ];
-    } else if (projectType === "creator" && creatorPiece) {
-      const metricParts = creatorPiece.metrics.split("•").map((p) => p.trim());
-      return [
-        { value: metricParts[0]?.split(" ")[0] || "18M+", label: metricParts[0]?.slice(metricParts[0].split(" ")[0].length).trim() || "Views" },
-        { value: metricParts[1]?.split(" ")[0] || "145K", label: metricParts[1]?.slice(metricParts[1].split(" ")[0].length).trim() || "Subs" },
-        { value: creatorPiece.durationOrFormat, label: "Duration" },
-      ];
+    } else if (projectType === "github") {
+      const proj = githubProject || (resolvedOriginal as GitHubProject | undefined);
+      if (proj) {
+        return [
+          { value: proj.stars, label: "Stars" },
+          { value: proj.forks, label: "Forks" },
+          { value: proj.lighthouse, label: "Lighthouse" },
+        ];
+      }
+    } else if (projectType === "creator") {
+      const proj = creatorPiece || (resolvedOriginal as CreatorPiece | undefined);
+      if (proj) {
+        const metricParts = proj.metrics.split("•").map((p) => p.trim());
+        return [
+          { value: metricParts[0]?.split(" ")[0] || "18M+", label: metricParts[0]?.slice(metricParts[0].split(" ")[0].length).trim() || "Views" },
+          { value: metricParts[1]?.split(" ")[0] || "145K", label: metricParts[1]?.slice(metricParts[1].split(" ")[0].length).trim() || "Subs" },
+          { value: proj.durationOrFormat, label: "Duration" },
+        ];
+      }
     }
     return [
       { value: "200+", label: "Projects" },
@@ -108,30 +139,48 @@ export default function SpotlightOverlay({
 
   // External redirect URLs
   const getExternalLinks = () => {
-    if (projectType === "client" && activeProject) {
-      return [
-        { url: activeProject.liveUrl, label: "Visit Live Website", icon: "↗" },
-        { url: activeProject.githubUrl, label: "Inspect GitHub Repo", icon: "↗" },
-      ];
-    } else if (projectType === "github" && githubProject) {
-      return [
-        { url: githubProject.url, label: "View on GitHub", icon: "↗" },
-      ];
-    } else if (projectType === "creator" && creatorPiece) {
-      return [
-        { url: creatorPiece.watchUrl, label: creatorPiece.platform === "YouTube" ? "Watch on YouTube" : "View on Instagram", icon: "↗" },
-      ];
+    if (projectType === "client") {
+      const proj = activeProject || (resolvedOriginal as ClientProject | undefined);
+      if (proj) {
+        return [
+          { url: proj.liveUrl, label: "Visit Live ↗" },
+          { url: proj.githubUrl, label: "GitHub ↗" },
+        ];
+      }
+    } else if (projectType === "github") {
+      const proj = githubProject || (resolvedOriginal as GitHubProject | undefined);
+      if (proj) {
+        return [
+          { url: proj.url, label: "View on GitHub ↗" },
+        ];
+      }
+    } else if (projectType === "creator") {
+      const proj = creatorPiece || (resolvedOriginal as CreatorPiece | undefined);
+      if (proj) {
+        return [
+          { url: proj.watchUrl, label: proj.platform === "YouTube" ? "Watch on YouTube ↗" : "View on Instagram ↗" },
+        ];
+      }
     }
     return [];
   };
 
   const externalLinks = getExternalLinks();
 
-  // Title & Category
-  const title = projectType === "client" ? activeProject?.title : projectType === "github" ? githubProject?.name : creatorPiece?.title;
-  const category = projectType === "client" ? activeProject?.category : projectType === "github" ? "Open Source" : creatorPiece?.platform;
-  const description = projectType === "client" ? activeProject?.description : projectType === "github" ? githubProject?.problem : creatorPiece?.description;
-  const techStack = projectType === "client" ? activeProject?.techStack : projectType === "github" ? githubProject?.stack : creatorPiece?.gearOrStack;
+  // Title & Category - use resolvedOriginal for extra items
+  const projClient = activeProject || (projectType === "client" ? (resolvedOriginal as ClientProject | undefined) : undefined);
+  const projGithub = githubProject || (projectType === "github" ? (resolvedOriginal as GitHubProject | undefined) : undefined);
+  const projCreator = creatorPiece || (projectType === "creator" ? (resolvedOriginal as CreatorPiece | undefined) : undefined);
+
+  const title = projectType === "client" ? projClient?.title : projectType === "github" ? projGithub?.name : projCreator?.title;
+  const category = projectType === "client" ? projClient?.category : projectType === "github" ? "Open Source" : projCreator?.platform;
+  const description = projectType === "client" ? projClient?.description : projectType === "github" ? projGithub?.problem : projCreator?.description;
+  const techStack = projectType === "client" ? projClient?.techStack : projectType === "github" ? projGithub?.stack : projCreator?.gearOrStack;
+
+  // Current tile index for top-left indicator
+  const tileIndex = tileItems.findIndex((t) => t.id === activeItemId);
+  const tileNumber = tileIndex >= 0 ? tileIndex + 1 : 1;
+  const totalTiles = tileItems.length;
 
   return (
     <AnimatePresence>
@@ -140,216 +189,118 @@ export default function SpotlightOverlay({
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         transition={{ duration: 0.28 }}
-        className="fixed inset-0 bg-[#08090D]/95 backdrop-blur-xl z-50 flex items-center justify-center p-4 overflow-y-auto"
+        className="fixed inset-0 z-40 flex flex-col items-center justify-center px-6 py-10"
+        style={{
+          background: "radial-gradient(circle at center, rgba(10, 26, 62, 0.44) 0%, rgba(5, 14, 36, 0.68) 100%)",
+          backdropFilter: "blur(5px)",
+        }}
         onClick={onClose}
       >
+        {/* Top-Left: Minimal Index */}
+        <div className="fixed top-6 left-7" style={{ zIndex: 50 }}>
+          <span className="text-[11px] font-mono tracking-[0.18em] text-blue-100/60">
+            {tileNumber.toString().padStart(2, "0")} / {totalTiles}
+          </span>
+        </div>
+
+        {/* Top-Right: Minimal Close Button */}
+        <div className="fixed top-6 right-7" style={{ zIndex: 50 }}>
+          <button
+            onClick={onClose}
+            className="text-xs tracking-[0.18em] uppercase text-blue-100/75 hover:text-white transition-colors flex items-center gap-1"
+            style={{ background: "transparent", border: "none", cursor: "pointer", padding: 0 }}
+          >
+            ← Back
+          </button>
+        </div>
+
+        {/* Centered Floating Editorial Stage - ZERO opaque card wrapper */}
         <motion.div
-          initial={{ scale: 0.95, opacity: 0, y: 20 }}
-          animate={{ scale: 1, opacity: 1, y: 0 }}
-          exit={{ scale: 0.95, opacity: 0, y: 20 }}
-          transition={{ type: "spring", stiffness: 260, damping: 26 }}
-          className="relative bg-zinc-950/95 border border-zinc-800/50 rounded-2xl max-w-7xl w-full max-h-[90vh] overflow-hidden"
+          initial={{ opacity: 0, scale: 0.95, y: 20 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={{ opacity: 0, scale: 0.95, y: 20 }}
+          transition={{ type: "spring", stiffness: 220, damping: 25 }}
+          className="w-full max-w-[640px] flex flex-col items-stretch"
           onClick={(e) => e.stopPropagation()}
         >
-          {/* Top Bar */}
-          <div className="flex items-center justify-between p-4 border-b border-zinc-800/50">
-            <div className="flex items-center gap-3">
-              <span className="text-[10px] font-mono text-orange-400/80 tracking-widest uppercase">
-                Case Study
-              </span>
-              <span className="px-2 py-0.5 bg-orange-500/20 text-orange-300 text-[10px] font-medium rounded-full">
-                {category}
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                onClick={onClose}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-zinc-800/50 hover:bg-zinc-800 border border-zinc-700/50 text-zinc-200 text-xs font-medium rounded-full transition-all"
-              >
-                ← Back to 3D Stage
-              </button>
-              <button
-                onClick={onClose}
-                className="w-8 h-8 flex items-center justify-center bg-zinc-800/50 hover:bg-zinc-800 border border-zinc-700/50 text-zinc-300 hover:text-white text-xl rounded-full transition-all"
-                aria-label="Close"
-              >
-                ×
-              </button>
-            </div>
-          </div>
+          {/* Exact Clicked Thumbnail Photo - Centered Placement & Compact Hero Size */}
+          <motion.div
+            initial={{ opacity: 0, scale: 0.85, y: 20 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.91, y: 12 }}
+            transition={{ type: "spring", stiffness: 220, damping: 25 }}
+            className="w-full aspect-[16/10] overflow-hidden rounded-[6px] shadow-[0_24px_70px_rgba(0,0,0,0.55)] ring-1 ring-white/10"
+          >
+            <img
+              src={thumbnailUrl}
+              alt={title || "Project preview"}
+              className="w-full h-full object-cover"
+            />
+          </motion.div>
 
-          <div className="p-6 md:p-8 overflow-y-auto max-h-[calc(90vh-80px)]">
+          {/* Animated 2-Column Floating Info Strip Directly Below Photo */}
+          <motion.div
+            initial={{ opacity: 0, y: 14 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 10 }}
+            transition={{ type: "spring", stiffness: 220, damping: 25, delay: 0.08 }}
+            className="mt-6 grid grid-cols-1 md:grid-cols-12 gap-6 items-start"
+          >
+            {/* Left Column (md:col-span-5): Title, Category, External Links */}
             <motion.div
-              initial={{ opacity: 0, y: 24, scale: 0.9 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              transition={{ type: "spring", stiffness: 260, damping: 26, delay: 0.08 }}
-              className="grid grid-cols-1 lg:grid-cols-12 gap-6 md:gap-8"
-            >
-              {/* Left/Center: Main Visual Showcase (8 cols) */}
-              <div className="lg:col-span-8">
-                <motion.div
-                  initial={{ opacity: 0, scale: 0.92, y: 24 }}
-                  animate={{ opacity: 1, scale: 1, y: 0 }}
-                  transition={{ type: "spring", stiffness: 260, damping: 26, delay: 0.12 }}
-                  className="relative group"
-                >
-                  <div className="relative rounded-2xl overflow-hidden bg-zinc-900 border border-zinc-800/50">
-                    <img
-                      src={thumbnailUrl}
-                      alt={title || "Project preview"}
-                      className="w-full h-auto object-cover"
-                    />
-                    {/* Subtle glass border glow */}
-                    <div className="absolute inset-0 rounded-2xl border border-orange-500/10 pointer-events-none" />
-                    <div className="absolute inset-0 rounded-2xl bg-gradient-to-t from-zinc-950/50 via-transparent to-transparent pointer-events-none" />
-                  </div>
-                </motion.div>
-              </div>
-
-              {/* Right Rail: Vertical KPI Stats Stack (4 cols) */}
-              <div className="lg:col-span-4">
-                <motion.div
-                  initial={{ opacity: 0, y: 30 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ type: "spring", stiffness: 260, damping: 26, delay: 0.18 }}
-                  className="space-y-5"
-                >
-                  {kpis.map((kpi, idx) => (
-                    <motion.div
-                      key={idx}
-                      initial={{ opacity: 0, y: 18 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ duration: 0.35, delay: 0.22 + idx * 0.06, ease: [0.16, 1, 0.3, 1] }}
-                      className="bg-zinc-900/60 border border-zinc-800/50 rounded-xl p-5 md:p-6 text-center"
-                    >
-                      <div className="text-3xl md:text-4xl font-bold text-white tracking-tight leading-none mb-1.5">
-                        {kpi.value}
-                      </div>
-                      <div className="text-[11px] font-mono text-zinc-500/90 tracking-wider uppercase">
-                        {kpi.label}
-                      </div>
-                    </motion.div>
-                  ))}
-                </motion.div>
-              </div>
-            </motion.div>
-
-            {/* Editorial Detail & Action Strip (Bottom Half - 2 Columns) */}
-            <motion.div
-              initial={{ opacity: 0, y: 30 }}
+              initial={{ opacity: 0, y: 14 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ type: "spring", stiffness: 260, damping: 26, delay: 0.25 }}
-              className="mt-8 md:mt-12 grid grid-cols-1 lg:grid-cols-2 gap-8"
+              exit={{ opacity: 0, y: 10 }}
+              transition={{ type: "spring", stiffness: 220, damping: 25, delay: 0.14 }}
+              className="md:col-span-5"
             >
-              {/* Left Column: Title, Category, Tags, CTA */}
-              <div className="space-y-5 md:space-y-6">
-                <div>
-                  <span className="text-[10px] font-mono text-orange-400/80 tracking-widest uppercase mb-2 block">
-                    {projectType === "client" ? "Client Work" : projectType === "github" ? "Open Source" : "Creator Content"}
-                  </span>
-                  <motion.h1
-                    initial={{ opacity: 0, y: 18 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.35, delay: 0.28, ease: [0.16, 1, 0.3, 1] }}
-                    className="text-3xl md:text-4xl lg:text-5xl font-bold text-white leading-tight tracking-tight"
-                  >
-                    {title}
-                  </motion.h1>
-                </div>
-
-                <motion.div
-                  initial={{ opacity: 0, y: 18 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.35, delay: 0.32, ease: [0.16, 1, 0.3, 1] }}
-                  className="text-zinc-400 text-base md:text-lg leading-relaxed"
-                >
-                  {description}
-                </motion.div>
-
-                {/* Tech/Creative Tags */}
-                {techStack && techStack.length > 0 && (
-                  <motion.div
-                    initial={{ opacity: 0, y: 18 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.35, delay: 0.36, ease: [0.16, 1, 0.3, 1] }}
-                    className="flex flex-wrap gap-2"
-                  >
-                    {techStack.slice(0, 8).map((tech, idx) => (
-                      <span
-                        key={idx}
-                        className="px-2.5 py-1 bg-zinc-800/50 border border-zinc-700/50 text-zinc-300 text-[11px] font-medium rounded-full"
-                      >
-                        {tech}
-                      </span>
-                    ))}
-                  </motion.div>
-                )}
-
-                {/* External Redirect CTA Buttons */}
-                <motion.div
-                  initial={{ opacity: 0, y: 18 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.35, delay: 0.4, ease: [0.16, 1, 0.3, 1] }}
-                  className="flex flex-col sm:flex-row gap-3 mt-2"
-                >
+              <h1 className="text-lg md:text-[20px] font-medium tracking-tight text-white leading-snug">
+                {title}
+              </h1>
+              <p className="mt-1 text-[11.5px] text-blue-100/55">
+                {category}
+              </p>
+              {/* Clean minimal inline external redirect links */}
+              {externalLinks.length > 0 && (
+                <div className="mt-3.5 flex flex-wrap gap-4">
                   {externalLinks.map((link, idx) => (
                     <a
                       key={idx}
                       href={link.url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="flex-1 flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-orange-500 hover:bg-orange-400 text-zinc-950 font-semibold text-sm transition-all shadow-lg shadow-orange-500/20"
+                      className="text-[11.5px] font-medium text-blue-200/90 hover:text-white border-b border-blue-200/35 hover:border-white pb-0.5 transition-colors"
                     >
                       {link.label}
-                      <span className="text-base">{link.icon}</span>
                     </a>
                   ))}
-                </motion.div>
-              </div>
-
-              {/* Right Column: Proof Bullets / Extended Detail */}
-              <div className="space-y-4">
-                <motion.h3
-                  initial={{ opacity: 0, y: 18 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.35, delay: 0.3, ease: [0.16, 1, 0.3, 1] }}
-                  className="text-[10px] font-mono text-orange-400/80 tracking-widest uppercase mb-4"
-                >
-                  Proof &amp; Outcomes
-                </motion.h3>
-                <motion.div
-                  initial={{ opacity: 0, y: 18 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.35, delay: 0.34, ease: [0.16, 1, 0.3, 1] }}
-                  className="space-y-3 text-zinc-300 leading-relaxed"
-                >
-                  {projectType === "client" && activeProject && (
-                    <>
-                      <p>• {activeProject.metric}</p>
-                      <p>• {activeProject.scope}</p>
-                      {activeProject.techStack && (
-                        <p>• Tech: {activeProject.techStack.join(", ")}</p>
-                      )}
-                    </>
-                  )}
-                  {projectType === "github" && githubProject && (
-                    <>
-                      <p>• {githubProject.problem}</p>
-                      <p>• {githubProject.architectureHighlight}</p>
-                      <p>• Stack: {githubProject.stack.join(", ")}</p>
-                    </>
-                  )}
-                  {projectType === "creator" && creatorPiece && (
-                    <>
-                      <p>• {creatorPiece.metrics}</p>
-                      <p>• {creatorPiece.description}</p>
-                      <p>• Gear: {creatorPiece.gearOrStack.join(", ")}</p>
-                    </>
-                  )}
-                </motion.div>
-              </div>
+                </div>
+              )}
             </motion.div>
-          </div>
+
+            {/* Right Column (md:col-span-7): Description + Inline Proof Metrics */}
+            <motion.div
+              initial={{ opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 10 }}
+              transition={{ type: "spring", stiffness: 220, damping: 25, delay: 0.22 }}
+              className="md:col-span-7"
+            >
+              <p className="text-[12px] leading-[1.68] text-blue-50/80">
+                {description}
+              </p>
+              {/* Subtle inline proof metrics row */}
+              {kpis.length > 0 && (
+                <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[10.5px] font-mono text-blue-200/70">
+                  {kpis.map((kpi, idx) => (
+                    <span key={idx}>
+                      {kpi.value} {kpi.label}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </motion.div>
+          </motion.div>
         </motion.div>
       </motion.div>
     </AnimatePresence>

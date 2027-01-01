@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef, useMemo, Suspense } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { useTexture } from "@react-three/drei";
+import { motion, AnimatePresence } from "motion/react";
 import {
   CLIENT_PROJECTS,
   GITHUB_PROJECTS,
@@ -25,7 +26,7 @@ const ENTRY_SCROLL = 720;
 const virtualScrollTargetRef = { current: 0 };
 const virtualScrollCurrentRef = { current: 0 };
 
-// Map 36 portfolio items cleanly into rows (12 per row, cycling 8 base items)
+// Map 24 unique portfolio items cleanly into rows (8 per row, NO duplicates)
 export interface UnifiedTileItem {
   id: string;
   title: string;
@@ -40,7 +41,7 @@ function usePortfolioTiles(): UnifiedTileItem[] {
   return useMemo(() => {
     const items: UnifiedTileItem[] = [];
 
-    // Base items for each row (8 unique items per row)
+    // Row 0 (Top / Outer): 8 unique tiles mapped to tile-1 .. tile-8
     const row0BaseItems = [
       { id: "skill-1", title: "Technical Stack Matrix", thumbnailUrl: "/thumbnails/tile-1.webp", category: "skill" as const, original: GITHUB_PROJECTS[0] },
       { id: "skill-2", title: "Product Strategy & Systems", thumbnailUrl: "/thumbnails/tile-2.webp", category: "skill" as const, original: GITHUB_PROJECTS[1] },
@@ -52,6 +53,7 @@ function usePortfolioTiles(): UnifiedTileItem[] {
       { id: GITHUB_PROJECTS[3].id, title: GITHUB_PROJECTS[3].name, thumbnailUrl: GITHUB_PROJECTS[3].thumbnailUrl, category: "github" as const, original: GITHUB_PROJECTS[3] },
     ];
 
+    // Row 1 (Middle Hero): 8 unique tiles mapped to tile-9 .. tile-16
     const row1BaseItems = [
       { id: CLIENT_PROJECTS[0].id, title: CLIENT_PROJECTS[0].title, thumbnailUrl: CLIENT_PROJECTS[0].thumbnailUrl, category: "client" as const, original: CLIENT_PROJECTS[0] },
       { id: CLIENT_PROJECTS[1].id, title: CLIENT_PROJECTS[1].title, thumbnailUrl: CLIENT_PROJECTS[1].thumbnailUrl, category: "client" as const, original: CLIENT_PROJECTS[1] },
@@ -63,6 +65,7 @@ function usePortfolioTiles(): UnifiedTileItem[] {
       { id: "client-extra-2", title: "Monolith Studio", thumbnailUrl: "/thumbnails/tile-15.webp", category: "client" as const, original: CLIENT_PROJECTS[1] },
     ];
 
+    // Row 2 (Bottom / Inner): 8 unique tiles mapped to tile-17 .. tile-24
     const row2BaseItems = [
       { id: CREATOR_PIECES[0].id, title: CREATOR_PIECES[0].title, thumbnailUrl: CREATOR_PIECES[0].thumbnailUrl, category: "creator" as const, original: CREATOR_PIECES[0] },
       { id: CREATOR_PIECES[1].id, title: CREATOR_PIECES[1].title, thumbnailUrl: CREATOR_PIECES[1].thumbnailUrl, category: "creator" as const, original: CREATOR_PIECES[1] },
@@ -74,11 +77,11 @@ function usePortfolioTiles(): UnifiedTileItem[] {
       { id: "creator-extra-2", title: "LinkedIn Executive Profile", thumbnailUrl: "/thumbnails/tile-23.webp", category: "creator" as const, original: CREATOR_PIECES[1] },
     ];
 
-    // Generate 12 slots per row by cycling through 8 base items
+    // Generate EXACTLY 8 unique slots per row (NO cycling/duplicates!)
     const rowsBaseItems = [row0BaseItems, row1BaseItems, row2BaseItems];
     rowsBaseItems.forEach((baseItems, row) => {
-      for (let slotIndex = 0; slotIndex < 12; slotIndex++) {
-        const baseItem = baseItems[slotIndex % baseItems.length];
+      for (let slotIndex = 0; slotIndex < 8; slotIndex++) {
+        const baseItem = baseItems[slotIndex];
         items.push({
           id: baseItem.id,
           title: baseItem.title,
@@ -95,7 +98,7 @@ function usePortfolioTiles(): UnifiedTileItem[] {
   }, []);
 }
 
-// --- Single Curved Tile Component (Mathematically Exact Cylinder) ---
+// --- Single Curved Tile Component (Mathematically Exact 8-Tile Cylinder) ---
 function CurvedTile({
   item,
   geometry,
@@ -136,10 +139,10 @@ function CurvedTile({
 
   const opacity = matchesCategory ? 1.0 : 0.22;
 
-  // Exact cylinder math: R = 8.0, 12 columns, 30° per column
+  // Exact cylinder math: R = 8.0, 8 columns, 45° per column
   // Static angle for this tile's position on the cylinder (no cylinderYaw here - parent group rotates)
-  const angle = (item.indexInRow / 12) * (Math.PI * 2);
-  const rowY = item.row === 0 ? 2.68 : item.row === 1 ? 0.0 : -2.68;
+  const angle = (item.indexInRow / 8) * (Math.PI * 2);
+  const rowY = item.row === 0 ? 3.94 : item.row === 1 ? 0.0 : -3.94;
 
   // Smooth hover pop-forward animation in useFrame
   useFrame((state, delta) => {
@@ -376,7 +379,7 @@ function TerracottaFloor({ easedProgress }: { easedProgress: number }) {
   });
 
   return (
-    <mesh ref={meshRef} position={[0, -4.25, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+    <mesh ref={meshRef} position={[0, -6.25, 0]} rotation={[-Math.PI / 2, 0, 0]}>
       <circleGeometry args={[9.5, 64]} />
       <shaderMaterial
         ref={materialRef}
@@ -454,6 +457,7 @@ function SceneContent({
   hoveredTileIdRef,
   isDraggingRef,
   mouseNormRef,
+  activeItemRef,
 }: {
   targetProgressRef: React.MutableRefObject<number>;
   hudProgress: number;
@@ -472,14 +476,16 @@ function SceneContent({
   hoveredTileIdRef: React.MutableRefObject<string | null>;
   isDraggingRef: React.MutableRefObject<boolean>;
   mouseNormRef: React.MutableRefObject<{ x: number; y: number }>;
+  activeItemRef: React.MutableRefObject<string | null>;
 }) {
   const { camera } = useThree();
   const tileItems = usePortfolioTiles();
 
-  // CylinderGeometry: R=8.0, height=2.42, 24 radial segments, 1 height segment, open-ended
-  // thetaStart = -0.4875/2, thetaLength = 0.4875 (27.93° arc = 93.1% fill, 2.07° seam)
+  // CylinderGeometry: R=8.0, height=3.60, 32 radial segments, 1 height segment, open-ended
+  // thetaLength = 0.72 rad (41.25°) = 91.7% circumferential fill, 3.75° glowing seam
+  // thetaStart = -0.72/2 = -0.36
   const curvedGeo = useMemo(() => {
-    const geo = new THREE.CylinderGeometry(8.0, 8.0, 2.42, 24, 1, true, -0.4875 / 2, 0.4875);
+    const geo = new THREE.CylinderGeometry(8.0, 8.0, 3.60, 32, 1, true, -0.36, 0.72);
     // Flip UV u coordinate so textures read left-to-right from inside (BackSide)
     const uv = geo.attributes.uv;
     for (let i = 0; i < uv.count; i++) {
@@ -526,7 +532,7 @@ function SceneContent({
 
     const e = nextProgress;
     const isLandingPage = e < 0.75;
-    const isSpotlightOpen = (window as any).__ACTIVE_ITEM__ !== null;
+    const isSpotlightOpen = activeItemRef.current !== null;
 
     // Set rotation order to YXZ for gimbal-lock-free pitch
     camera.rotation.order = "YXZ";
@@ -557,7 +563,8 @@ function SceneContent({
     if (e < 0.15) {
       camFov = THREE.MathUtils.lerp(70, 60, e / 0.15);
     } else {
-      camFov = THREE.MathUtils.lerp(96, 66, e);
+      // Top View (e=0): fov=82, Inside View (e=1): fov=86
+      camFov = THREE.MathUtils.lerp(82, 86, e);
     }
 
     // Apply base camera position/rotation (parallax will be added after)
@@ -570,18 +577,23 @@ function SceneContent({
     // MOTION PHYSICS: 3 Independent Row Groups with Opposing Rotation
     // =====================
 
-    if (!isSpotlightOpen && row0GroupRef.current && row1GroupRef.current && row2GroupRef.current) {
-      // 1. Continuous Smooth Ongoing Auto-Rotation
-      // baseSpeed = THREE.MathUtils.lerp(0.052, 0.034, e) (gently damped toward 0.15x while hovering a tile inside the cylinder, 0 while dragging, paused while activeItemRef.current !== null)
-      const baseSpeed = THREE.MathUtils.lerp(0.052, 0.034, e);
+    // 1. Continuous Smooth Ongoing Auto-Rotation
+    // baseSpeed = THREE.MathUtils.lerp(0.052, 0.034, e) (gently damped toward 0.15x while hovering a tile inside the cylinder, 0 while dragging)
+    // WHEN SPOTLIGHT IS OPEN: keep advancing at 0.65x so 3D thumbnails keep moving behind the blue veil
+    const baseSpeed = THREE.MathUtils.lerp(0.052, 0.034, e);
 
-      // 2. Hover slow-down factor (damp toward 0.15 when hovering inside cylinder, 0 when dragging, 1 otherwise)
-      const isHoveringInside = hoveredTileIdRef.current !== null && e > 0.7;
-      const hoverTarget = isDraggingRef.current ? 0 : (isHoveringInside ? 0.15 : 1);
-      hoverSpeedFactorRef.current = THREE.MathUtils.damp(hoverSpeedFactorRef.current, hoverTarget, 6.0, dt);
+    // 2. Hover slow-down factor (damp toward 0.15 when hovering inside cylinder, 0 when dragging, 1 otherwise)
+    const isHoveringInside = hoveredTileIdRef.current !== null && e > 0.7;
+    const hoverTarget = isDraggingRef.current ? 0 : (isHoveringInside ? 0.15 : 1);
+    hoverSpeedFactorRef.current = THREE.MathUtils.damp(hoverSpeedFactorRef.current, hoverTarget, 6.0, dt);
 
-      // 3. Advance auto phase
-      autoPhaseRef.current += baseSpeed * hoverSpeedFactorRef.current * dt;
+    // 3. Advance auto phase
+    // If spotlight is open, keep layers moving at 0.65x speed so background motion is visible through blue veil
+    const spotlightSpeedFactor = isSpotlightOpen ? 0.65 : 1.0;
+    autoPhaseRef.current += baseSpeed * hoverSpeedFactorRef.current * spotlightSpeedFactor * dt;
+
+    // Apply rotation to row groups even when spotlight is open (so background keeps moving)
+    if (row0GroupRef.current && row1GroupRef.current && row2GroupRef.current) {
 
       // 4. Manual inertia decay (when not actively dragging)
       if (!isDraggingRef.current) {
@@ -616,7 +628,7 @@ function SceneContent({
       // This keeps the sun centered because uLookDir is updated AFTER this
       camera.rotation.y += parallaxYawRef.current;
       camera.rotation.x += parallaxPitchRef.current;
-    }
+    } // Close if (row0GroupRef.current...)
 
     // Update uLookDir AFTER camera rotation so sun stays centered
     if (state.camera) {
@@ -901,7 +913,7 @@ export default function UnifiedStage() {
   return (
     <div className="relative min-h-screen w-full bg-[#0B090B] overflow-hidden select-none">
       {/* R3F WebGL Canvas */}
-      <div className="absolute inset-0 z-0 pointer-events-none">
+      <div className="absolute inset-0 z-0">
         <Canvas
           dpr={[1, 2]}
           gl={{ antialias: true, powerPreference: "high-performance" }}
@@ -939,6 +951,7 @@ export default function UnifiedStage() {
             hoveredTileIdRef={hoveredTileIdRef}
             isDraggingRef={isDraggingRef}
             mouseNormRef={mouseNormRef}
+            activeItemRef={activeItemRef}
           />
         </Canvas>
       </div>
@@ -1048,17 +1061,20 @@ export default function UnifiedStage() {
         </button>
       </div>
 
-      {/* Spotlight Overlay Modal */}
-      {activeItem && (
-        <SpotlightOverlay
-          activeItemId={activeItem}
-          onClose={() => setActiveItem(null)}
-          projects={CLIENT_PROJECTS}
-          githubProjects={GITHUB_PROJECTS}
-          creatorPieces={CREATOR_PIECES}
-          tileItems={tileItems}
-        />
-      )}
+      {/* Spotlight Overlay Modal - wrapped in AnimatePresence for entrance/exit animations */}
+      <AnimatePresence mode="wait">
+        {activeItem && (
+          <SpotlightOverlay
+            key={activeItem}
+            activeItemId={activeItem}
+            onClose={() => setActiveItem(null)}
+            projects={CLIENT_PROJECTS}
+            githubProjects={GITHUB_PROJECTS}
+            creatorPieces={CREATOR_PIECES}
+            tileItems={tileItems}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }
